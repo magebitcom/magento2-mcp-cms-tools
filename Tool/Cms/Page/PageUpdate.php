@@ -18,6 +18,7 @@ use Magebit\Mcp\Model\Tool\Schema\Builder\StringBuilder;
 use Magebit\Mcp\Model\Tool\Schema\Schema;
 use Magebit\Mcp\Model\Tool\ToolResult;
 use Magebit\Mcp\Model\Tool\WriteMode;
+use Magebit\McpCmsTools\Model\StoreIdValidator;
 use Magebit\McpCmsTools\Api\EntityFinderInterface;
 use Magento\Cms\Api\PageRepositoryInterface;
 use Magento\Cms\Model\Page as PageModel;
@@ -39,12 +40,14 @@ class PageUpdate implements ToolInterface, UnderlyingAclAwareInterface
      * @param PageRepositoryInterface $pageRepository
      * @param PageFieldApplier $fieldApplier
      * @param PageAuthorization $authorization
+     * @param StoreIdValidator $storeIdValidator
      */
     public function __construct(
         private readonly EntityFinderInterface $entityFinder,
         private readonly PageRepositoryInterface $pageRepository,
         private readonly PageFieldApplier $fieldApplier,
-        private readonly PageAuthorization $authorization
+        private readonly PageAuthorization $authorization,
+        private readonly StoreIdValidator $storeIdValidator
     ) {
     }
 
@@ -70,9 +73,11 @@ class PageUpdate implements ToolInterface, UnderlyingAclAwareInterface
     public function getDescription(): string
     {
         return 'Partial update of a CMS page. Identify the page with either '
-            . '`id` or `identifier` (+ optional `store_id` for identifier '
-            . 'lookup). Only fields you provide are touched; omit `stores` '
-            . 'to keep the existing assignment.';
+            . '`id` or `identifier` (+ `store_id` to pick one store view). '
+            . 'Without `store_id`, an identifier shared by several pages is '
+            . 'refused with the list of matching ids. Only fields you '
+            . 'provide are touched; omit `stores` to keep the existing '
+            . 'assignment.';
     }
 
     /**
@@ -106,6 +111,7 @@ class PageUpdate implements ToolInterface, UnderlyingAclAwareInterface
             ->integer('sort_order', fn (IntegerBuilder $i) => $i->minimum(0))
             ->array('stores', fn (ArrayBuilder $a) => $a
                 ->ofIntegers(fn (IntegerBuilder $i) => $i->minimum(0))
+                ->minItems(1)
             )
             ->toArray();
     }
@@ -169,7 +175,11 @@ class PageUpdate implements ToolInterface, UnderlyingAclAwareInterface
                     PageModel::class
                 ));
             }
+            $this->storeIdValidator->validate($stores);
             $page->setStores($stores);
+            // The URL rewrite observer only regenerates the rewrites, and so
+            // only runs its duplicate check, when `store_id` changes.
+            $page->setStoreId($stores);
             $applied[] = 'stores';
         }
 

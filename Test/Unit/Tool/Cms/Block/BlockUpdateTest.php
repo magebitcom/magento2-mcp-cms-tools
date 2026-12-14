@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Magebit\McpCmsTools\Test\Unit\Tool\Cms\Block;
 
 use Magebit\McpCmsTools\Api\EntityFinderInterface;
+use Magebit\McpCmsTools\Model\StoreIdValidator;
 use Magebit\McpCmsTools\Tool\Cms\Block\BlockFieldApplier;
 use Magebit\McpCmsTools\Tool\Cms\Block\BlockUpdate;
 use Magento\Cms\Api\BlockRepositoryInterface;
@@ -32,8 +33,15 @@ class BlockUpdateTest extends TestCase
     // phpcs:ignore Magento2.Commenting.ClassPropertyPHPDocFormatting
     private BlockRepositoryInterface&MockObject $blockRepository;
 
+    /**
+     * @var StoreIdValidator&MockObject
+     */
+    // phpcs:ignore Magento2.Commenting.ClassPropertyPHPDocFormatting
+    private StoreIdValidator&MockObject $storeIdValidator;
+
     protected function setUp(): void
     {
+        $this->storeIdValidator = $this->createMock(StoreIdValidator::class);
         $this->entityFinder = $this->createMock(EntityFinderInterface::class);
         $this->blockRepository = $this->createMock(BlockRepositoryInterface::class);
     }
@@ -71,6 +79,35 @@ class BlockUpdateTest extends TestCase
         $this->tool()->execute(['id' => 5, 'title' => 'Footer']);
     }
 
+    public function testStoresProvidedSetsStoreIdForTheDuplicateCheck(): void
+    {
+        $block = $this->makeConcreteBlockMock();
+        $this->entityFinder->method('blockFrom')->willReturn($block);
+        $this->storeIdValidator->expects($this->once())->method('validate')->with([3]);
+        $block->expects($this->once())->method('setStores')->with([3]);
+        $block->expects($this->once())->method('setStoreId')->with([3]);
+
+        $this->blockRepository->method('save')->willReturn(
+            $this->makeSavedBlock(5, 'footer', 'Footer', true)
+        );
+
+        $this->tool()->execute(['id' => 5, 'stores' => [3]]);
+    }
+
+    public function testInvalidStoresAreRefusedBeforeSaving(): void
+    {
+        $block = $this->makeConcreteBlockMock();
+        $this->entityFinder->method('blockFrom')->willReturn($block);
+        $this->storeIdValidator->method('validate')
+            ->willThrowException(new LocalizedException(__('Store view 99 does not exist.')));
+        $this->blockRepository->expects($this->never())->method('save');
+
+        $this->expectException(LocalizedException::class);
+        $this->expectExceptionMessage('Store view 99 does not exist.');
+
+        $this->tool()->execute(['id' => 5, 'stores' => [99]]);
+    }
+
     public function testStoresOnNonConcreteBlockThrows(): void
     {
         $bare = $this->createMock(BlockInterface::class);
@@ -104,7 +141,12 @@ class BlockUpdateTest extends TestCase
 
     private function tool(): BlockUpdate
     {
-        return new BlockUpdate($this->entityFinder, $this->blockRepository, new BlockFieldApplier());
+        return new BlockUpdate(
+            $this->entityFinder,
+            $this->blockRepository,
+            new BlockFieldApplier(),
+            $this->storeIdValidator
+        );
     }
 
     /**
@@ -120,7 +162,7 @@ class BlockUpdateTest extends TestCase
                 'setIsActive',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
             ])
-            ->addMethods(['setStores'])
+            ->addMethods(['setStores', 'setStoreId'])
             ->getMock();
     }
 

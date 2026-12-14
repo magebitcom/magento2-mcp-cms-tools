@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Magebit\McpCmsTools\Test\Unit\Tool\Cms\Page;
 
 use Magebit\McpCmsTools\Api\EntityFinderInterface;
+use Magebit\McpCmsTools\Model\StoreIdValidator;
 use Magebit\McpCmsTools\Tool\Cms\Page\PageFieldApplier;
 use Magebit\McpCmsTools\Tool\Cms\Page\PageUpdate;
 use Magento\Cms\Api\Data\PageInterface;
@@ -39,8 +40,15 @@ class PageUpdateTest extends TestCase
     // phpcs:ignore Magento2.Commenting.ClassPropertyPHPDocFormatting
     private PageAuthorization&MockObject $authorization;
 
+    /**
+     * @var StoreIdValidator&MockObject
+     */
+    // phpcs:ignore Magento2.Commenting.ClassPropertyPHPDocFormatting
+    private StoreIdValidator&MockObject $storeIdValidator;
+
     protected function setUp(): void
     {
+        $this->storeIdValidator = $this->createMock(StoreIdValidator::class);
         $this->entityFinder = $this->createMock(EntityFinderInterface::class);
         $this->pageRepository = $this->createMock(PageRepositoryInterface::class);
         $this->authorization = $this->createMock(PageAuthorization::class);
@@ -114,6 +122,33 @@ class PageUpdateTest extends TestCase
         $this->assertContains('stores', $fields);
     }
 
+    public function testStoresProvidedSetsStoreIdSoRewritesAreRegenerated(): void
+    {
+        $page = $this->makeConcretePageMock();
+        $this->entityFinder->method('pageFrom')->willReturn($page);
+        $this->storeIdValidator->expects($this->once())->method('validate')->with([3]);
+        $page->expects($this->once())->method('setStores')->with([3]);
+        $page->expects($this->once())->method('setStoreId')->with([3]);
+
+        $this->pageRepository->method('save')->willReturn($this->makeSavedPage(1, 'home', 'Home', true));
+
+        $this->tool()->execute(['id' => 1, 'stores' => [3]]);
+    }
+
+    public function testInvalidStoresAreRefusedBeforeSaving(): void
+    {
+        $page = $this->makeConcretePageMock();
+        $this->entityFinder->method('pageFrom')->willReturn($page);
+        $this->storeIdValidator->method('validate')
+            ->willThrowException(new LocalizedException(__('Store view 99 does not exist.')));
+        $this->pageRepository->expects($this->never())->method('save');
+
+        $this->expectException(LocalizedException::class);
+        $this->expectExceptionMessage('Store view 99 does not exist.');
+
+        $this->tool()->execute(['id' => 1, 'stores' => [99]]);
+    }
+
     public function testStoresProvidedButNonConcretePageThrows(): void
     {
         $bare = $this->createMock(PageInterface::class);
@@ -151,7 +186,8 @@ class PageUpdateTest extends TestCase
             $this->entityFinder,
             $this->pageRepository,
             new PageFieldApplier(),
-            $this->authorization
+            $this->authorization,
+            $this->storeIdValidator
         );
     }
 
@@ -168,7 +204,7 @@ class PageUpdateTest extends TestCase
                 'setIsActive',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
             ])
-            ->addMethods(['setStores'])
+            ->addMethods(['setStores', 'setStoreId'])
             ->getMock();
     }
 

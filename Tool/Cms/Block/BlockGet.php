@@ -83,8 +83,9 @@ class BlockGet implements ToolInterface
             )
             ->integer('store_id', fn (IntegerBuilder $i) => $i
                 ->minimum(0)
-                ->description('Store scope for identifier lookup. '
-                    . 'Defaults to the current store.')
+                ->description('Store view id for identifier lookup. Omit it or pass 0 to '
+                    . 'search every store view: a single match is used, several '
+                    . 'matches are refused with their ids and store views.')
             )
             ->array('fields', fn (ArrayBuilder $a) => $a
                 ->ofStrings()

@@ -60,7 +60,9 @@ class BlockDelete implements ToolInterface, UnderlyingAclAwareInterface
     public function getDescription(): string
     {
         return 'Permanently delete a CMS block. Identify by `id` or '
-            . '`identifier` (+ optional `store_id`).';
+            . '`identifier` (+ `store_id` to pick one store view). Without '
+            . '`store_id`, an identifier shared by several blocks is refused '
+            . 'with the list of matching ids.';
     }
 
     /**
@@ -71,7 +73,11 @@ class BlockDelete implements ToolInterface, UnderlyingAclAwareInterface
         return Schema::object()
             ->integer('id', fn (IntegerBuilder $i) => $i->minimum(1))
             ->string('identifier', fn (StringBuilder $s) => $s->minLength(1))
-            ->integer('store_id', fn (IntegerBuilder $i) => $i->minimum(0))
+            ->integer('store_id', fn (IntegerBuilder $i) => $i
+                ->minimum(0)
+                ->description('Store view id for identifier lookup. Omit it or pass 0 to '
+                    . 'search every store view.')
+            )
             ->toArray();
     }
 

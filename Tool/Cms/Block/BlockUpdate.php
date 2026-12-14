@@ -18,6 +18,7 @@ use Magebit\Mcp\Model\Tool\Schema\Builder\StringBuilder;
 use Magebit\Mcp\Model\Tool\Schema\Schema;
 use Magebit\Mcp\Model\Tool\ToolResult;
 use Magebit\Mcp\Model\Tool\WriteMode;
+use Magebit\McpCmsTools\Model\StoreIdValidator;
 use Magebit\McpCmsTools\Api\EntityFinderInterface;
 use Magento\Cms\Api\BlockRepositoryInterface;
 use Magento\Cms\Model\Block as BlockModel;
@@ -36,11 +37,13 @@ class BlockUpdate implements ToolInterface, UnderlyingAclAwareInterface
      * @param EntityFinderInterface $entityFinder
      * @param BlockRepositoryInterface $blockRepository
      * @param BlockFieldApplier $fieldApplier
+     * @param StoreIdValidator $storeIdValidator
      */
     public function __construct(
         private readonly EntityFinderInterface $entityFinder,
         private readonly BlockRepositoryInterface $blockRepository,
-        private readonly BlockFieldApplier $fieldApplier
+        private readonly BlockFieldApplier $fieldApplier,
+        private readonly StoreIdValidator $storeIdValidator
     ) {
     }
 
@@ -66,9 +69,10 @@ class BlockUpdate implements ToolInterface, UnderlyingAclAwareInterface
     public function getDescription(): string
     {
         return 'Partial update of a CMS block. Identify with `id` or '
-            . '`identifier` (+ `store_id` for identifier lookup). Only fields '
-            . 'you provide are touched; omit `stores` to keep the existing '
-            . 'assignment.';
+            . '`identifier` (+ `store_id` to pick one store view). Without '
+            . '`store_id`, an identifier shared by several blocks is refused '
+            . 'with the list of matching ids. Only fields you provide are '
+            . 'touched; omit `stores` to keep the existing assignment.';
     }
 
     /**
@@ -89,6 +93,7 @@ class BlockUpdate implements ToolInterface, UnderlyingAclAwareInterface
             ->boolean('is_active', fn (BooleanBuilder $b) => $b)
             ->array('stores', fn (ArrayBuilder $a) => $a
                 ->ofIntegers(fn (IntegerBuilder $i) => $i->minimum(0))
+                ->minItems(1)
             )
             ->toArray();
     }
@@ -152,7 +157,10 @@ class BlockUpdate implements ToolInterface, UnderlyingAclAwareInterface
                     BlockModel::class
                 ));
             }
+            $this->storeIdValidator->validate($stores);
             $block->setStores($stores);
+            // The core duplicate check reads `store_id`, not `stores`.
+            $block->setStoreId($stores);
             $applied[] = 'stores';
         }
 
