@@ -12,28 +12,31 @@ use Magebit\McpCmsTools\Api\EntityFinderInterface;
 use Magento\Cms\Api\BlockRepositoryInterface;
 use Magento\Cms\Api\Data\BlockInterface;
 use Magento\Cms\Api\Data\PageInterface;
-use Magento\Cms\Api\GetBlockByIdentifierInterface;
-use Magento\Cms\Api\GetPageByIdentifierInterface;
 use Magento\Cms\Api\PageRepositoryInterface;
+use Magento\Framework\Api\SearchCriteriaBuilder;
+use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 
 /**
  * Default {@see EntityFinderInterface} implementation.
+ *
+ * Identifier lookups list every page or block with that identifier, active or
+ * not, because Magento's own identifier loaders apply storefront rules
+ * (active only, any store when the store id is 0) that make an admin tool act
+ * on the wrong row.
  */
 class EntityFinder implements EntityFinderInterface
 {
     /**
      * @param PageRepositoryInterface $pageRepository
      * @param BlockRepositoryInterface $blockRepository
-     * @param GetPageByIdentifierInterface $getPageByIdentifier
-     * @param GetBlockByIdentifierInterface $getBlockByIdentifier
+     * @param SearchCriteriaBuilder $criteriaBuilder
      */
     public function __construct(
         private readonly PageRepositoryInterface $pageRepository,
         private readonly BlockRepositoryInterface $blockRepository,
-        private readonly GetPageByIdentifierInterface $getPageByIdentifier,
-        private readonly GetBlockByIdentifierInterface $getBlockByIdentifier
+        private readonly SearchCriteriaBuilder $criteriaBuilder
     ) {
     }
 
@@ -54,14 +57,19 @@ class EntityFinder implements EntityFinderInterface
             }
         }
 
-        $storeId = $this->resolveStoreId($args);
+        $criteria = $this->criteriaBuilder
+            ->addFilter('identifier', (string) $identifier)
+            ->create();
+        $candidates = [];
+        foreach ($this->pageRepository->getList($criteria)->getItems() as $item) {
+            $candidates[(int) $item->getId()] = $this->storeIdsOf($item);
+        }
+        $pageId = $this->pickCandidate('page', (string) $identifier, $this->resolveStoreId($args), $candidates);
+
         try {
-            return $this->getPageByIdentifier->execute((string) $identifier, $storeId);
+            return $this->pageRepository->getById($pageId);
         } catch (NoSuchEntityException $e) {
-            throw new LocalizedException(
-                __('CMS page with identifier "%1" not found in store %2.', (string) $identifier, $storeId),
-                $e
-            );
+            throw new LocalizedException(__('CMS page %1 not found.', $pageId), $e);
         }
     }
 
@@ -82,22 +90,92 @@ class EntityFinder implements EntityFinderInterface
             }
         }
 
-        $storeId = $this->resolveStoreId($args);
+        $criteria = $this->criteriaBuilder
+            ->addFilter('identifier', (string) $identifier)
+            ->create();
+        $candidates = [];
+        foreach ($this->blockRepository->getList($criteria)->getItems() as $item) {
+            $candidates[(int) $item->getId()] = $this->storeIdsOf($item);
+        }
+        $blockId = $this->pickCandidate('block', (string) $identifier, $this->resolveStoreId($args), $candidates);
+
         try {
-            return $this->getBlockByIdentifier->execute((string) $identifier, $storeId);
+            return $this->blockRepository->getById((string) $blockId);
         } catch (NoSuchEntityException $e) {
-            throw new LocalizedException(
-                __('CMS block with identifier "%1" not found in store %2.', (string) $identifier, $storeId),
-                $e
-            );
+            throw new LocalizedException(__('CMS block %1 not found.', $blockId), $e);
         }
     }
 
     /**
-     * Defaulting to `0` here (rather than the current store) avoids silent
-     * 404s on identifier-only lookups against pages assigned to "All Store
-     * Views" — the admin-UI default for new CMS pages/blocks.
+     * Without a store id (or with 0) every match counts. With a store id the
+     * entities assigned to that store view win, and entities assigned to "All
+     * Store Views" (0) are used only when none is assigned to it, the way the
+     * storefront resolves an identifier.
      *
+     * @param string $kind
+     * @param string $identifier
+     * @param int $storeId
+     * @param array $candidates
+     * @phpstan-param array<int, array<int, int>> $candidates Entity id => assigned store ids.
+     * @return int
+     * @throws LocalizedException
+     */
+    private function pickCandidate(string $kind, string $identifier, int $storeId, array $candidates): int
+    {
+        $matches = $candidates;
+        if ($storeId > 0) {
+            $matches = array_filter($candidates, static fn (array $stores): bool => in_array($storeId, $stores, true));
+            if ($matches === []) {
+                $matches = array_filter($candidates, static fn (array $stores): bool => in_array(0, $stores, true));
+            }
+        }
+
+        if ($matches === []) {
+            throw new LocalizedException(
+                $storeId > 0
+                    ? __('CMS %1 with identifier "%2" not found in store view %3.', $kind, $identifier, $storeId)
+                    : __('CMS %1 with identifier "%2" not found.', $kind, $identifier)
+            );
+        }
+        if (count($matches) > 1) {
+            $list = [];
+            foreach ($matches as $entityId => $stores) {
+                $list[] = sprintf(
+                    '%s %d (store views: %s)',
+                    $kind,
+                    $entityId,
+                    $stores === [] ? 'none' : implode(', ', $stores)
+                );
+            }
+            throw new LocalizedException(
+                __(
+                    'The identifier "%1" matches several CMS %2s: %3. Call again with `id`'
+                    . ' set to one of them.',
+                    $identifier,
+                    $kind,
+                    implode('; ', $list)
+                )
+            );
+        }
+
+        return array_key_first($matches);
+    }
+
+    /**
+     * @param PageInterface|BlockInterface $entity
+     * @return array<int, int>
+     */
+    private function storeIdsOf(PageInterface|BlockInterface $entity): array
+    {
+        $raw = $entity instanceof DataObject ? $entity->getData('store_id') : null;
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        $ids = array_filter((array) $raw, 'is_numeric');
+        return array_values(array_unique(array_map('intval', $ids)));
+    }
+
+    /**
      * @param array $args
      * @phpstan-param array<string, mixed> $args
      * @return int

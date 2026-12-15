@@ -18,13 +18,15 @@ use Magebit\Mcp\Model\Tool\Schema\Builder\StringBuilder;
 use Magebit\Mcp\Model\Tool\Schema\Schema;
 use Magebit\Mcp\Model\Tool\ToolResult;
 use Magebit\Mcp\Model\Tool\WriteMode;
+use Magebit\McpCmsTools\Model\StoreIdValidator;
 use Magento\Cms\Api\BlockRepositoryInterface;
 use Magento\Cms\Api\Data\BlockInterfaceFactory;
 use Magento\Cms\Model\Block as BlockModel;
 use Magento\Framework\Exception\LocalizedException;
 
 /**
- * `cms.block.create` MCP tool. `stores` defaults to `[0]` ("All Store Views").
+ * `cms.block.create` MCP tool. `stores` defaults to `[0]` ("All Store Views")
+ * and `is_active` to true, as in the admin UI.
  */
 class BlockCreate implements ToolInterface, UnderlyingAclAwareInterface
 {
@@ -35,11 +37,13 @@ class BlockCreate implements ToolInterface, UnderlyingAclAwareInterface
      * @param BlockRepositoryInterface $blockRepository
      * @param BlockInterfaceFactory $blockFactory
      * @param BlockFieldApplier $fieldApplier
+     * @param StoreIdValidator $storeIdValidator
      */
     public function __construct(
         private readonly BlockRepositoryInterface $blockRepository,
         private readonly BlockInterfaceFactory $blockFactory,
-        private readonly BlockFieldApplier $fieldApplier
+        private readonly BlockFieldApplier $fieldApplier,
+        private readonly StoreIdValidator $storeIdValidator
     ) {
     }
 
@@ -66,7 +70,8 @@ class BlockCreate implements ToolInterface, UnderlyingAclAwareInterface
     {
         return 'Create a new CMS block. `identifier` and `title` are required. '
             . '`content` holds the block HTML. `stores` defaults to `[0]` '
-            . '(All Store Views).';
+            . '(All Store Views); the same identifier may exist once per store '
+            . 'view. `is_active` defaults to true.';
     }
 
     /**
@@ -78,9 +83,10 @@ class BlockCreate implements ToolInterface, UnderlyingAclAwareInterface
             ->string('identifier', fn (StringBuilder $s) => $s->minLength(1)->required())
             ->string('title', fn (StringBuilder $s) => $s->minLength(1)->required())
             ->string('content', fn (StringBuilder $s) => $s)
-            ->boolean('is_active', fn (BooleanBuilder $b) => $b)
+            ->boolean('is_active', fn (BooleanBuilder $b) => $b->description('Defaults to true.'))
             ->array('stores', fn (ArrayBuilder $a) => $a
                 ->ofIntegers(fn (IntegerBuilder $i) => $i->minimum(0))
+                ->minItems(1)
                 ->description('Store view ids. `[0]` = All Store Views.')
             )
             ->toArray();
@@ -134,10 +140,19 @@ class BlockCreate implements ToolInterface, UnderlyingAclAwareInterface
             ));
         }
 
-        $this->fieldApplier->applyOptional($block, $arguments);
+        $applied = $this->fieldApplier->applyOptional($block, $arguments);
+        if (!in_array('is_active', $applied, true)) {
+            $block->setIsActive(true);
+        }
 
-        $stores = $this->fieldApplier->extractStores($arguments) ?? [0];
+        $stores = $this->fieldApplier->extractStores($arguments);
+        if ($stores !== null) {
+            $this->storeIdValidator->validate($stores);
+        }
+        $stores ??= [0];
         $block->setStores($stores);
+        // The core duplicate check reads `store_id`, not `stores`.
+        $block->setStoreId($stores);
 
         $saved = $this->blockRepository->save($block);
 

@@ -11,7 +11,7 @@ namespace Magebit\McpCmsTools\Test\Unit\Tool\Cms\Block;
 use Magento\Cms\Model\Block;
 
 /**
- * Block model with the magic setStores() written out, so a test can mock it on every PHPUnit version.
+ * Block model with the magic store setters written out, so a test can mock them on every PHPUnit version.
  */
 class BlockWithStores extends Block
 {
@@ -22,5 +22,14 @@ class BlockWithStores extends Block
     public function setStores(array $stores): self
     {
         return $this->setData('stores', $stores);
+    }
+
+    /**
+     * @param array<int, int|string> $storeId
+     * @return $this
+     */
+    public function setStoreId(array $storeId): self
+    {
+        return $this->setData('store_id', $storeId);
     }
 }
