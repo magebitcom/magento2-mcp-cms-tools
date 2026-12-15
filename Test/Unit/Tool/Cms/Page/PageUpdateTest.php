@@ -160,15 +160,15 @@ class PageUpdateTest extends TestCase
      */
     private function makeConcretePageMock(): PageModel&MockObject
     {
-        // setStores is a magic accessor on AbstractModel — needs addMethods.
-        return $this->getMockBuilder(PageModel::class)
+        // setStores is a magic accessor on AbstractModel; PageWithStores writes it out so it can be mocked.
+        return $this->getMockBuilder(PageWithStores::class)
             ->disableOriginalConstructor()
             ->onlyMethods([
                 'setIdentifier', 'setTitle', 'setContent',
                 'setIsActive',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
+                'setStores',
             ])
-            ->addMethods(['setStores'])
             ->getMock();
     }
 
