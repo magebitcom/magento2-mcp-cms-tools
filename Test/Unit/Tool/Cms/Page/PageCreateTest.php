@@ -145,13 +145,14 @@ class PageCreateTest extends TestCase
      */
     private function pageModel(): PageModel&MockObject
     {
-        return $this->getMockBuilder(PageModel::class)
+        // setStores is magic on AbstractModel; PageWithStores writes it out so it can be mocked.
+        return $this->getMockBuilder(PageWithStores::class)
             ->disableOriginalConstructor()
             ->onlyMethods([
                 'setIdentifier', 'setTitle', 'setIsActive', 'setPageLayout',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
+                'setStores',
             ])
-            ->addMethods(['setStores'])
             ->getMock();
     }
 }

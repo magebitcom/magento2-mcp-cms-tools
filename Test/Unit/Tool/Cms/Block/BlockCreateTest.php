@@ -123,13 +123,14 @@ class BlockCreateTest extends TestCase
      */
     private function blockModel(): BlockModel&MockObject
     {
-        return $this->getMockBuilder(BlockModel::class)
+        // The store setters are magic on AbstractModel; BlockWithStores writes them out so they can be mocked.
+        return $this->getMockBuilder(BlockWithStores::class)
             ->disableOriginalConstructor()
             ->onlyMethods([
                 'setIdentifier', 'setTitle', 'setIsActive',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
+                'setStores', 'setStoreId',
             ])
-            ->addMethods(['setStores', 'setStoreId'])
             ->getMock();
     }
 }
