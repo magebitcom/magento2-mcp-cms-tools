@@ -61,15 +61,14 @@ the same action in the admin UI.
 
 `cms.page.get`, `cms.page.update`, `cms.page.delete` (and the block siblings)
 accept either `id` (numeric primary key) **or** `identifier` (the admin URL
-key). Identifier lookups require a store scope:
+key). Identifier lookups include inactive entities:
 
-- Omit `store_id` → defaults to `0` ("All Store Views"), which is the scope
-  CMS pages and blocks created from the admin UI default to. This is what
-  most identifier-only lookups want.
-- Pass `store_id: <N>` → look the entity up under store view `N`.
-
-Pages / blocks assigned to a specific store view are invisible from other
-stores by design.
+- Omit `store_id`, or pass `0` → every page or block with that identifier is
+  considered. One match is used; several are refused with their ids and store
+  views, so the caller picks one by `id`.
+- Pass `store_id: <N>` → the entity assigned to store view `N` is used; when
+  none is, the one assigned to "All Store Views". Several matches are refused
+  as above.
 
 ## Extending
 
