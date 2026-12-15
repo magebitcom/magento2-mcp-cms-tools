@@ -154,15 +154,15 @@ class BlockUpdateTest extends TestCase
      */
     private function makeConcreteBlockMock(): BlockModel&MockObject
     {
-        // setStores is a magic accessor on AbstractModel — needs addMethods.
-        return $this->getMockBuilder(BlockModel::class)
+        // The store setters are magic on AbstractModel; BlockWithStores writes them out so they can be mocked.
+        return $this->getMockBuilder(BlockWithStores::class)
             ->disableOriginalConstructor()
             ->onlyMethods([
                 'setIdentifier', 'setTitle', 'setContent',
                 'setIsActive',
                 'getId', 'getIdentifier', 'getTitle', 'isActive',
+                'setStores', 'setStoreId',
             ])
-            ->addMethods(['setStores', 'setStoreId'])
             ->getMock();
     }
 
